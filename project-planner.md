@@ -7,54 +7,42 @@ Academic research prototype that extracts structured options trading entries fro
 ## Architecture
 
 ```mermaid
-flowchart LR
-  subgraph ingest [Ingestion]
-    URL[YouTube_URL] --> YTDLP[yt-dlp_segment]
-    YTDLP --> Video[segment.mp4]
+flowchart TB
+  subgraph config [Configuration]
+    Streams[streams_list]
+    Parallel[parallel_settings]
   end
 
-  subgraph media [MediaSplit]
-    Video --> FFmpegAudio[ffmpeg_to_wav]
-    Video --> FFmpegFrames[ffmpeg_1fps_per_5s]
-    FFmpegAudio --> WAV[audio.wav]
-    FFmpegFrames --> Frames[frames_folder]
+  subgraph runner [ParallelRunner]
+    Streams --> Pool[ThreadPool_or_ProcessPool]
+    Parallel --> Pool
   end
 
-  subgraph localAI [LocalExtraction]
-    WAV --> Whisper[faster-whisper]
-    Frames --> OCR[EasyOCR_filter]
-    Whisper --> ASRTimeline[timestamped_transcript]
-    OCR --> OCRTimeline[timestamped_ocr]
+  subgraph perStream [PerStreamPipeline]
+    Pool --> Ingest[yt-dlp]
+    Ingest --> Media[ffmpeg]
+    Media --> ASR[faster-whisper]
+    Media --> OCR[EasyOCR]
+    ASR --> Timeline[unified_timeline]
+    OCR --> Timeline
+    Timeline --> Gemini[gemini-2.0-flash]
   end
 
-  subgraph fusion [FusionAndLLM]
-    ASRTimeline --> Merge[unified_timeline]
-    OCRTimeline --> Merge
-    Merge --> Gemini[gemini-2.0-flash]
-    Gemini --> JSON[trades_log.json]
-  end
+  Gemini --> BatchLog[batch_summary.json]
 ```
 
 ## Project layout
 
 ```
 Stream2Trade/
-├── main.py                      # CLI orchestrator (well-commented)
-├── requirements.txt
-├── config.yaml                  # Pipeline settings (no secrets)
-├── .env.example                 # GEMINI_API_KEY template
-├── .gitignore                   # .env, output/, models cache, __pycache__
-├── project-planner.md           # This file
+├── main.py
+├── config.yaml                  # Multi-stream list + parallel settings
+├── project-planner.md
 └── stream2trade/
-    ├── __init__.py
-    ├── config.py                # Load YAML + env vars
-    ├── schemas.py               # Pydantic models for trade JSON
-    ├── ingest.py                # yt-dlp segment download
-    ├── media.py                 # ffmpeg audio + frame extraction
-    ├── transcribe.py            # faster-whisper ASR
-    ├── ocr.py                   # EasyOCR + keyword filter
-    ├── timeline.py              # Merge ASR + OCR into one timeline
-    └── extract.py               # Gemini structured extraction
+    ├── pipeline.py              # Single-stream pipeline
+    ├── runner.py                # Parallel orchestration
+    ├── models.py                # Shared ML model pool (thread mode)
+    └── ...
 ```
 
 Intermediate artifacts land under `output/<run_id>/` (video, wav, frames, intermediate JSON). Final trades written to `output/trades_log.json` (configurable path).

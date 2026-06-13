@@ -1,18 +1,47 @@
 # Stream2Trade pipeline configuration (no secrets — use .env for GEMINI_API_KEY)
 
-youtube:
-  url: "https://www.youtube.com/watch?v=EXAMPLE"
+# Multiple YouTube livestream sources — processed in parallel
+streams:
+  - id: trader_one
+    name: "Trader One"
+    url: "https://www.youtube.com/watch?v=EXAMPLE_ONE"
+    start_offset_sec: 0
+    duration_sec: 300
+    enabled: true
+
+  - id: trader_two
+    name: "Trader Two"
+    url: "https://www.youtube.com/watch?v=EXAMPLE_TWO"
+    start_offset_sec: 0
+    duration_sec: 300
+    enabled: true
+
+  - id: trader_three
+    name: "Trader Three"
+    url: "https://www.youtube.com/watch?v=EXAMPLE_THREE"
+    start_offset_sec: 0
+    duration_sec: 300
+    enabled: false  # set true when ready
+
+# Defaults applied to new streams unless overridden per stream
+defaults:
   start_offset_sec: 0
-  duration_sec: 300  # 5 minutes
+  duration_sec: 300
+
+# Parallel execution settings
+parallel:
+  max_workers: 2          # concurrent streams (tune to CPU/GPU/RAM)
+  executor: thread        # thread = shared ML models | process = isolated workers
+  gemini_max_concurrent: 3
 
 media:
   audio_sample_rate: 16000
   frame_interval_sec: 5
 
 whisper:
-  model_size: "small"   # base | small
-  device: "auto"        # auto | cpu | cuda
-  compute_type: "int8"  # int8 recommended on CPU
+  model_size: "small"
+  device: "auto"
+  compute_type: "int8"
 
 ocr:
   engine: "easyocr"
@@ -33,7 +62,6 @@ ocr:
     - "QTY"
 
 gemini:
-  # gemini-2.0-flash is current free-tier friendly; override if needed
   model: "gemini-2.0-flash"
   temperature: 0.1
 

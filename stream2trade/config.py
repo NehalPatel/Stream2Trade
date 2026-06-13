@@ -3,21 +3,52 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
-class YouTubeConfig(BaseModel):
+class StreamConfig(BaseModel):
+    """One YouTube livestream source to analyse."""
+
+    id: str
+    name: str | None = None
     url: str
     start_offset_sec: int = 0
     duration_sec: int = 300
+    enabled: bool = True
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", cleaned):
+            raise ValueError(
+                f"Stream id '{value}' is invalid; use letters, numbers, underscores, hyphens."
+            )
+        return cleaned
+
+
+class StreamDefaults(BaseModel):
+    start_offset_sec: int = 0
+    duration_sec: int = 300
+
+
+class ParallelConfig(BaseModel):
+    """Controls concurrent analysis of multiple streams."""
+
+    max_workers: int = Field(default=2, ge=1, le=32)
+    # thread: share one Whisper/EasyOCR instance (lower memory, serialized inference)
+    # process: isolate each worker (higher memory, true multi-core CPU parallelism)
+    executor: Literal["thread", "process"] = "thread"
+    gemini_max_concurrent: int = Field(default=3, ge=1, le=16)
 
 
 class MediaConfig(BaseModel):
@@ -56,7 +87,9 @@ class PathsConfig(BaseModel):
 
 
 class AppConfig(BaseModel):
-    youtube: YouTubeConfig
+    streams: list[StreamConfig] = Field(default_factory=list)
+    defaults: StreamDefaults = Field(default_factory=StreamDefaults)
+    parallel: ParallelConfig = Field(default_factory=ParallelConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
     whisper: WhisperConfig = Field(default_factory=WhisperConfig)
     ocr: OcrConfig = Field(default_factory=OcrConfig)
@@ -64,6 +97,29 @@ class AppConfig(BaseModel):
     paths: PathsConfig = Field(default_factory=PathsConfig)
     gemini_api_key: str = ""
     project_root: Path = Field(default_factory=lambda: PROJECT_ROOT)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_youtube(cls, data: Any) -> Any:
+        """Support legacy single-stream `youtube:` block in config.yaml."""
+        if not isinstance(data, dict):
+            return data
+        if data.get("streams"):
+            return data
+        youtube = data.get("youtube")
+        if not youtube:
+            return data
+        stream = {
+            "id": youtube.get("id", "default"),
+            "name": youtube.get("name"),
+            "url": youtube["url"],
+            "start_offset_sec": youtube.get("start_offset_sec", 0),
+            "duration_sec": youtube.get("duration_sec", 300),
+            "enabled": True,
+        }
+        migrated = dict(data)
+        migrated["streams"] = [stream]
+        return migrated
 
     @field_validator("gemini_api_key")
     @classmethod
@@ -73,6 +129,37 @@ class AppConfig(BaseModel):
     def resolve_paths(self) -> AppConfig:
         resolved_paths = self.paths.resolve(self.project_root)
         return self.model_copy(update={"paths": resolved_paths})
+
+    def enabled_streams(self, stream_ids: list[str] | None = None) -> list[StreamConfig]:
+        """Return enabled streams, optionally filtered by id."""
+        streams = [stream for stream in self.streams if stream.enabled]
+        if stream_ids:
+            allowed = set(stream_ids)
+            streams = [stream for stream in streams if stream.id in allowed]
+        return streams
+
+    def with_stream_overrides(
+        self,
+        url: str | None = None,
+        start_offset_sec: int | None = None,
+        duration_sec: int | None = None,
+        stream_id: str = "cli",
+    ) -> AppConfig:
+        """Build a single-stream config from CLI overrides."""
+        defaults = self.defaults
+        stream = StreamConfig(
+            id=stream_id,
+            name="CLI override",
+            url=url or (self.streams[0].url if self.streams else ""),
+            start_offset_sec=start_offset_sec
+            if start_offset_sec is not None
+            else defaults.start_offset_sec,
+            duration_sec=duration_sec
+            if duration_sec is not None
+            else defaults.duration_sec,
+            enabled=True,
+        )
+        return self.model_copy(update={"streams": [stream]})
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
