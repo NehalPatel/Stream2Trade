@@ -1,0 +1,42 @@
+# Stream2Trade pipeline configuration (no secrets — use .env for GEMINI_API_KEY)
+
+youtube:
+  url: "https://www.youtube.com/watch?v=EXAMPLE"
+  start_offset_sec: 0
+  duration_sec: 300  # 5 minutes
+
+media:
+  audio_sample_rate: 16000
+  frame_interval_sec: 5
+
+whisper:
+  model_size: "small"   # base | small
+  device: "auto"        # auto | cpu | cuda
+  compute_type: "int8"  # int8 recommended on CPU
+
+ocr:
+  engine: "easyocr"
+  languages: ["en"]
+  filter_top_region: true
+  top_region_ratio: 0.7
+  keywords:
+    - "NIFTY"
+    - "BANKNIFTY"
+    - "BANK NIFTY"
+    - "CE"
+    - "PE"
+    - "P&L"
+    - "BUY"
+    - "SELL"
+    - "STRIKE"
+    - "LOTS"
+    - "QTY"
+
+gemini:
+  # gemini-2.0-flash is current free-tier friendly; override if needed
+  model: "gemini-2.0-flash"
+  temperature: 0.1
+
+paths:
+  output_dir: "output"
+  trades_log: "output/trades_log.json"
